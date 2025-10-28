@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Gestión de Proyectos - Frontend</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; min-height: 100vh; }
+        .estado-completado { background-color: #d1fae5; color: #065f46; }
+        .estado-en-progreso { background-color: #fef3c7; color: #b45309; }
+        .estado-pendiente { background-color: #fee2e2; color: #991b1b; }
+        input:focus, textarea:focus, select:focus { outline: 2px solid #3b82f6; border-color: #3b82f6; }
+        /* Modal / panel detalles */
+        .overlay { background: rgba(0,0,0,0.45); }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center py-10">
+    <div class="w-full max-w-6xl bg-white p-8 rounded-xl shadow-2xl">
+        <h1 class="text-4xl font-extrabold text-gray-800 mb-6 border-b-4 border-blue-500 pb-2">Administrador de Proyectos 🚀</h1>
+        <p class="text-gray-600 mb-4">API: <code id="api-url" class="bg-gray-100 px-2 py-1 rounded font-mono text-sm">http://127.0.0.1:5000/api/v1/projects</code></p>
+
+        <div class="flex flex-wrap gap-3 items-center mb-6 p-4 bg-gray-50 rounded-lg shadow-sm">
+            <div class="flex-1 min-w-[200px]">
+                <input id="search-input" type="search" placeholder="Buscar por nombre, estado, descripción..." aria-label="Buscar proyectos"
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg" />
+            </div>
+            <div>
+                <select id="sort-select" class="px-4 py-2 border border-gray-300 bg-white rounded-lg" aria-label="Ordenar proyectos">
+                    <option value="recent">Más recientes</option>
+                    <option value="name-asc">Nombre A→Z</option>
+                    <option value="name-desc">Nombre Z→A</option>
+                    <option value="state">Estado</option>
+                </select>
+            </div>
+            <div class="ml-auto">
+                <button id="show-form-btn" class="px-6 py-2 bg-green-600 text-white rounded-lg">+ Crear Nuevo</button>
+            </div>
+        </div>
+
+        <!-- Form Crear/Editar proyecto -->
+        <div id="form-container" class="mb-8 p-6 bg-blue-50 rounded-xl shadow-lg border border-blue-200 hidden" aria-hidden="true">
+            <h2 id="form-title" class="text-2xl font-bold text-blue-800 mb-4">Crear Nuevo Proyecto</h2>
+            <form id="project-form" class="space-y-4" novalidate>
+                <input type="hidden" id="project-id" name="id">
+                <div>
+                    <label for="nombre" class="block text-sm font-medium text-gray-700">Nombre</label>
+                    <input type="text" id="nombre" name="nombre" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md" />
+                </div>
+                <div>
+                    <label for="descripcion" class="block text-sm font-medium text-gray-700">Descripción</label>
+                    <textarea id="descripcion" name="descripcion" rows="3" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md"></textarea>
+                </div>
+                <div>
+                    <label for="estado" class="block text-sm font-medium text-gray-700">Estado</label>
+                    <select id="estado" name="estado" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md">
+                        <option value="Pendiente">Pendiente</option>
+                        <option value="En Progreso">En Progreso</option>
+                        <option value="Completado">Completado</option>
+                    </select>
+                </div>
+                <div class="flex justify-end space-x-3 pt-2">
+                    <button type="button" id="cancel-btn" class="px-4 py-2 rounded-lg border">Cancelar</button>
+                    <button type="submit" id="submit-btn" class="px-4 py-2 rounded-lg text-white bg-blue-600">Guardar</button>
+                </div>
+            </form>
+        </div>
+
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">Lista de Proyectos</h2>
+        <div id="lista-proyectos" class="space-y-4 min-h-[120px]">
+            <p id="loading-message" class="text-center text-gray-500 p-4">Cargando proyectos...</p>
+        </div>
+        <div id="message-container" class="mt-6"></div>
+    </div>
+
+    <!-- Panel de detalles del proyecto (modal lateral) -->
+    <div id="detail-overlay" class="fixed inset-0 hidden items-stretch z-40">
+        <div id="detail-backdrop" class="overlay absolute inset-0"></div>
+        <aside id="detail-panel" class="relative ml-auto w-full md:w-2/3 lg:w-1/2 bg-white shadow-xl p-6 overflow-auto">
+            <div class="flex justify-between items-start">
+                <div>
+                    <h3 id="detail-title" class="text-2xl font-bold">Proyecto</h3>
+                    <p id="detail-sub" class="text-sm text-gray-600"></p>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button id="close-detail" class="px-3 py-2 rounded bg-gray-100">Cerrar</button>
+                </div>
+            </div>
+
+            <hr class="my-4">
+
+            <!-- Información básica -->
+            <div id="detail-info" class="mb-4">
+                <p id="detail-desc" class="text-gray-700"></p>
+                <p class="mt-2"><strong>Estado:</strong> <span id="detail-status" class="inline-block px-2 py-1 rounded-full text-xs"></span></p>
+            </div>
+
+            <!-- Colaboradores -->
+            <section id="collaborators-section" class="mb-6">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold">Colaboradores</h4>
+                    <small id="collab-count" class="text-sm text-gray-500"></small>
+                </div>
+                <ul id="collab-list" class="space-y-2 mb-3"></ul>
+
+                <form id="collab-form" class="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
+                    <div>
+                        <label class="text-sm">Nombre</label>
+                        <input id="collab-name" class="mt-1 px-2 py-1 border rounded w-full" />
+                    </div>
+                    <div>
+                        <label class="text-sm">Email</label>
+                        <input id="collab-email" class="mt-1 px-2 py-1 border rounded w-full" />
+                    </div>
+                    <div>
+                        <button id="collab-add-btn" type="button" class="px-3 py-2 bg-green-600 text-white rounded">Agregar</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Hitos -->
+            <section id="milestones-section">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold">Hitos</h4>
+                    <button id="milestone-add-toggle" class="text-sm px-2 py-1 bg-blue-50 rounded">+ Nuevo Hito</button>
+                </div>
+
+                <!-- Form nuevo hito (oculto por defecto) -->
+                <form id="milestone-form" class="mb-4 p-3 bg-gray-50 rounded hidden">
+                    <input type="hidden" id="milestone-id">
+                    <div class="mb-2">
+                        <label class="text-sm">Título</label>
+                        <input id="milestone-title" class="mt-1 px-2 py-1 border rounded w-full" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="text-sm">Descripción</label>
+                        <textarea id="milestone-desc" class="mt-1 px-2 py-1 border rounded w-full"></textarea>
+                    </div>
+                    <div class="flex gap-2">
+                        <select id="milestone-state" class="px-2 py-1 border rounded">
+                            <option value="Pendiente">Pendiente</option>
+                            <option value="En Progreso">En Progreso</option>
+                            <option value="Completado">Completado</option>
+                        </select>
+                        <input id="milestone-start" type="date" class="px-2 py-1 border rounded" />
+                        <input id="milestone-end" type="date" class="px-2 py-1 border rounded" />
+                        <button id="milestone-save" type="button" class="px-3 py-1 bg-blue-600 text-white rounded">Guardar</button>
+                        <button id="milestone-cancel" type="button" class="px-3 py-1 border rounded">Cancelar</button>
+                    </div>
+                </form>
+
+                <div id="milestones-list" class="space-y-3"></div>
+            </section>
+        </aside>
+    </div>
+
+    <script>
+    // --- CONFIG ---
+    const BASE_API_URL = 'http://127.0.0.1:5000/api/v1/projects';
+    // API_ROOT = http://127.0.0.1:5000/api/v1
+    const API_ROOT = BASE_API_URL.replace(/\/projects\/?$/, '');
+    document.getElementById('api-url').textContent = BASE_API_URL;
+
+    // DOM refs
+    const listaProyectos = document.getElementById('lista-proyectos');
+    const formContainer = document.getElementById('form-container');
+    const projectForm = document.getElementById('project-form');
+    const showFormBtn = document.getElementById('show-form-btn');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const submitBtn = document.getElementById('submit-btn');
+    const formTitle = document.getElementById('form-title');
+    const messageContainer = document.getElementById('message-container');
+    const searchInput = document.getElementById('search-input');
+    const sortSelect = document.getElementById('sort-select');
+
+    // detail panel refs
+    const detailOverlay = document.getElementById('detail-overlay');
+    const detailBackdrop = document.getElementById('detail-backdrop');
+    const detailPanel = document.getElementById('detail-panel');
+    const detailTitle = document.getElementById('detail-title');
+    const detailSub = document.getElementById('detail-sub');
+    const detailDesc = document.getElementById('detail-desc');
+    const detailStatus = document.getElementById('detail-status');
+    const collabList = document.getElementById('collab-list');
+    const collabCount = document.getElementById('collab-count');
+    const collabForm = document.getElementById('collab-form');
+    const collabName = document.getElementById('collab-name');
+    const collabEmail = document.getElementById('collab-email');
+    const collabAddBtn = document.getElementById('collab-add-btn');
+    const milestonesList = document.getElementById('milestones-list');
+    const milestoneForm = document.getElementById('milestone-form');
+    const milestoneAddToggle = document.getElementById('milestone-add-toggle');
+    const milestoneSaveBtn = document.getElementById('milestone-save');
+    const milestoneCancelBtn = document.getElementById('milestone-cancel');
+
+    let proyectosCache = [];
+    let currentProject = null; // objeto con datos del proyecto abierto
+    let isSubmitting = false;
+    let debounceTimer;
+
+    // --- UTILIDADES (reutilizadas) ---
+    function mostrarMensaje(texto, tipo='success') {
+        messageContainer.innerHTML = '';
+        const alerta = document.createElement('div');
+        alerta.className = 'p-4 rounded-lg text-sm ' + (tipo === 'success' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700');
+        alerta.textContent = texto;
+        messageContainer.appendChild(alerta);
+        setTimeout(() => alerta.remove(), 5000);
+    }
+    function escapeHtml(text='') { return String(text).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])); }
+    function obtenerClaseEstado(estado) {
+        if(!estado) return 'bg-gray-200 text-gray-700';
+        return estado === 'Completado' ? 'estado-completado' : estado === 'En Progreso' ? 'estado-en-progreso' : 'estado-pendiente';
+    }
+    function buildUrl(id='') { return id ? `${BASE_API_URL}/${id}` : BASE_API_URL; }
+    function apiUrl(path) { return path.startsWith('/') ? `${location.origin}${path}` : path; } // helper if absolute passed
+
+    // helper: construir URL completa para endpoints api v1
+    function apiV1(path) {
+        // path may be like '/projects/1/milestones' or 'projects/1/milestones'
+        if (!path) return API_ROOT;
+        if (path.startsWith('http')) return path;
+        if (path.startsWith(API_ROOT)) return path;
+        if (path.startsWith('/')) return API_ROOT + path;
+        // no leading slash
+        return API_ROOT + '/' + path;
+    }
+
+    async function apiFetch(url, options={}, timeout=10000) {
+        const controller = new AbortController();
+        const id = setTimeout(()=>controller.abort(), timeout);
+        try {
+            const res = await fetch(url, {...options, signal: controller.signal, headers: {...(options.headers||{}), 'Accept':'application/json'}});
+            clearTimeout(id);
+            const text = await res.text();
+            let body = null;
+            try { body = text ? JSON.parse(text) : null; } catch(e) { body = text; }
+            if (!res.ok) {
+                const err = new Error(body && body.error ? body.error : `HTTP ${res.status}`);
+                err.status = res.status; err.body = body;
+                throw err;
+            }
+            if (res.status === 204) return null;
+            return body;
+        } catch (err) {
+            clearTimeout(id);
+            if (err.name === 'AbortError') throw new Error('Tiempo de espera alcanzado.');
+            throw err;
+        }
+    }
+
+    // --- RENDERING proyectos (añadí botón detalles) ---
+    function renderProyectos(list) {
+        listaProyectos.innerHTML = '';
+        if (!list.length) {
+            listaProyectos.innerHTML = '<p class="text-center text-gray-500 p-4 border rounded-lg">No hay proyectos.</p>';
+            return;
+        }
+        list.forEach(p=>{
+            const nombre = p.nombre || p.name || '';
+            const descripcion = p.descripcion || p.description || '';
+            const estado = p.estado || p.status || 'Desconocido';
+            const id = p.id;
+            const card = document.createElement('div');
+            card.id = `proj-${id}`;
+            card.className = 'p-5 border-l-4 border-blue-500 bg-white rounded-lg shadow-md flex justify-between items-center';
+            card.innerHTML = `
+                <div>
+                    <h3 class="text-xl font-bold">${escapeHtml(nombre)}</h3>
+                    <p class="text-sm text-gray-600">${escapeHtml(descripcion)}</p>
+                    <span class="inline-block px-3 py-1 text-xs font-semibold rounded-full ${obtenerClaseEstado(estado)}">${escapeHtml(estado)}</span>
+                </div>
+                <div class="flex space-x-2">
+                    <button data-id="${id}" data-action="details" class="text-gray-700 p-2 rounded-full hover:bg-gray-100" title="Detalles">🔎</button>
+                    <button data-id="${id}" data-action="edit" class="text-blue-600 p-2 rounded-full hover:bg-blue-100" title="Editar">✏️</button>
+                    <button data-id="${id}" data-name="${escapeHtml(nombre)}" data-action="delete" class="text-red-600 p-2 rounded-full hover:bg-red-100" title="Eliminar">🗑️</button>
+                </div>
+            `;
+            listaProyectos.appendChild(card);
+        });
+    }
+
+    // --- CRUD Proyectos (igual que ya tenías) ---
+    async function obtenerProyectos() {
+        listaProyectos.innerHTML = '<p class="text-center text-gray-500 p-4">Cargando proyectos...</p>';
+        try {
+            const data = await apiFetch(buildUrl());
+            proyectosCache = Array.isArray(data) ? data.map(p=>({
+                id: p.id, nombre: p.nombre || p.name, descripcion: p.descripcion || p.description, estado: p.estado || p.status
+            })) : [];
+            renderProyectos(proyectosCache);
+        } catch (err) {
+            console.error('obtenerProyectos:', err);
+            listaProyectos.innerHTML = `<p class="text-center text-red-500 p-4">Error conectando con Backend: ${err.message}</p>`;
+        }
+    }
+
+    async function cargarParaEditar(id) {
+        resetearFormulario();
+        formContainer.classList.remove('hidden'); formContainer.setAttribute('aria-hidden','false'); showFormBtn.classList.add('hidden');
+        formTitle.textContent = 'Editar Proyecto'; submitBtn.textContent = 'Actualizar';
+        try {
+            const p = await apiFetch(buildUrl(id));
+            document.getElementById('project-id').value = p.id;
+            document.getElementById('nombre').value = p.nombre || p.name || '';
+            document.getElementById('descripcion').value = p.descripcion || p.description || '';
+            document.getElementById('estado').value = p.estado || p.status || 'Pendiente';
+        } catch(err) { console.error(err); mostrarMensaje('No se pudo cargar proyecto.', 'error'); resetearFormulario(); }
+    }
+
+    async function eliminarProyecto(id, nombre) {
+        if (!confirm(`Eliminar "${nombre}"?`)) return;
+        try {
+            await apiFetch(buildUrl(id), { method: 'DELETE' });
+            mostrarMensaje(`Proyecto "${nombre}" eliminado.`, 'success');
+            await obtenerProyectos();
+        } catch(err) {
+            console.error('eliminarProyecto:', err);
+            mostrarMensaje(`Fallo al eliminar: ${err.message}`, 'error');
+            await obtenerProyectos();
+        }
+    }
+
+    projectForm.addEventListener('submit', async (e)=>{
+        e.preventDefault();
+        if (isSubmitting) return;
+        const nombreVal = document.getElementById('nombre').value.trim();
+        const descripcionVal = document.getElementById('descripcion').value.trim();
+        const estadoVal = document.getElementById('estado').value;
+        const fieldErrors = {};
+        if (!nombreVal) fieldErrors.nombre = 'El nombre es obligatorio.';
+        if (!descripcionVal) fieldErrors.descripcion = 'La descripción es obligatoria.';
+        if (Object.keys(fieldErrors).length) { mostrarErroresForm(fieldErrors); return; }
+        isSubmitting = true; submitBtn.disabled = true; const id = document.getElementById('project-id').value;
+        const payload = { name: nombreVal, description: descripcionVal, status: estadoVal };
+        const method = id ? 'PUT' : 'POST';
+        const url = buildUrl(id);
+        try {
+            await apiFetch(url, { method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+            mostrarMensaje(`Proyecto "${nombreVal}" ${id ? 'actualizado' : 'creado'}.`, 'success');
+            resetearFormulario(); await obtenerProyectos();
+        } catch (err) {
+            console.error(err);
+            let msg = `Fallo al guardar: ${err.message}`;
+            if (err.body && typeof err.body === 'object') {
+                if (err.body.errors) { mostrarErroresForm(err.body.errors); msg = 'Corrige errores del formulario.'; }
+                else if (err.body.message || err.body.error) msg = err.body.message || err.body.error;
+            }
+            mostrarMensaje(msg, 'error');
+        } finally { isSubmitting = false; submitBtn.disabled = false; submitBtn.textContent = 'Guardar'; }
+    });
+
+    // --- PANEL DETALLES: abrir/cerrar, cargar hitos y colaboradores ---
+    async function openProjectDetails(id) {
+        // resetea panel
+        currentProject = null;
+        milestonesList.innerHTML = '<p class="text-gray-500">Cargando...</p>';
+        collabList.innerHTML = '';
+        detailOverlay.classList.remove('hidden'); detailOverlay.style.display = 'flex';
+        try {
+            // 1) Obtener proyecto (debe devolver datos o mínimo campos)
+            const proj = await apiFetch(buildUrl(id));
+            currentProject = proj;
+            detailTitle.textContent = proj.nombre || proj.name || `Proyecto ${id}`;
+            detailSub.textContent = `ID: ${proj.id}`;
+            detailDesc.textContent = proj.descripcion || proj.description || '';
+            detailStatus.textContent = (proj.estado || proj.status || 'Desconocido');
+            detailStatus.className = 'inline-block px-2 py-1 rounded-full text-xs ' + obtenerClaseEstado(proj.estado || proj.status);
+
+            // 2) Cargar hitos via endpoint dedicado
+            let hitos = [];
+            try {
+                hitos = await apiFetch(apiV1(`/projects/${id}/milestones`));
+            } catch(e) {
+                console.warn('No se pudo obtener hitos desde endpoint, intentando usar propiedad del proyecto.', e);
+                if (proj.hitos) hitos = proj.hitos;
+            }
+
+            renderMilestones(hitos || []);
+
+            // 3) colaboradores: intenta usar proyecto.colaboradores si viene, si no dejar vacio
+            const colaboradores = proj.colaboradores || proj.colaboradores || [];
+            renderCollaborators(colaboradores || []);
+        } catch(err) {
+            console.error('openProjectDetails:', err);
+            mostrarMensaje('No se pudo abrir detalles del proyecto.', 'error');
+            closeDetail();
+        }
+    }
+
+    function closeDetail() {
+        detailOverlay.classList.add('hidden');
+        detailOverlay.style.display = 'none';
+        currentProject = null;
+        milestoneForm.classList.add('hidden');
+    }
+
+    document.getElementById('close-detail').addEventListener('click', closeDetail);
+    detailBackdrop.addEventListener('click', closeDetail);
+
+    // Render colaboradores en panel
+    function renderCollaborators(list) {
+        collabList.innerHTML = '';
+        if (!list.length) collabList.innerHTML = '<li class="text-gray-500">Sin colaboradores</li>';
+        else {
+            list.forEach(c=>{
+                const li = document.createElement('li');
+                const name = c.nombre || c.name || '';
+                const email = c.email || '';
+                li.className = 'flex justify-between items-center p-2 border rounded';
+                li.innerHTML = `<div><div class="font-medium">${escapeHtml(name)}</div><div class="text-xs text-gray-600">${escapeHtml(email)}</div></div>
+                                <div><button data-id="${c.id}" class="px-2 py-1 text-sm bg-red-50 rounded remove-collab">Eliminar</button></div>`;
+                collabList.appendChild(li);
+            });
+        }
+        collabCount.textContent = `${list.length || 0}`;
+    }
+
+    collabAddBtn.addEventListener('click', async ()=>{
+        if (!currentProject) return mostrarMensaje('Abre un proyecto primero.', 'error');
+        const name = collabName.value.trim(); const email = collabEmail.value.trim();
+        if (!name || !email) return mostrarMensaje('Nombre y email son requeridos.', 'error');
+        try {
+            const res = await apiFetch(apiV1(`/projects/${currentProject.id}/collaborators`), {
+                method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ nombre:name, email })
+            });
+            mostrarMensaje('Colaborador agregado.', 'success');
+            // añadir al listado local
+            const list = (currentProject.colaboradores || []);
+            list.push(res);
+            currentProject.colaboradores = list;
+            renderCollaborators(currentProject.colaboradores);
+            collabName.value = ''; collabEmail.value = '';
+        } catch(err) {
+            console.error('add collab:', err);
+            mostrarMensaje(`Error al agregar colaborador: ${err.message}`, 'error');
+        }
+    });
+
+    collabList.addEventListener('click', async (e)=>{
+        const btn = e.target.closest('.remove-collab');
+        if (!btn) return;
+        const personaId = btn.dataset.id;
+        if (!confirm('Eliminar colaborador?')) return;
+        try {
+            await apiFetch(apiV1(`/projects/${currentProject.id}/collaborators/${personaId}`), { method:'DELETE' });
+            mostrarMensaje('Colaborador eliminado.', 'success');
+            currentProject.colaboradores = (currentProject.colaboradores || []).filter(c=>String(c.id) !== String(personaId));
+            renderCollaborators(currentProject.colaboradores);
+        } catch(err) {
+            console.error('remove collab:', err);
+            mostrarMensaje('No se pudo eliminar colaborador.', 'error');
+        }
+    });
+
+    // --- Hitos: render, crear, editar, eliminar, ver avances ---
+    function renderMilestones(hitos) {
+        milestonesList.innerHTML = '';
+        if (!hitos || !hitos.length) { milestonesList.innerHTML = '<p class="text-gray-500">No hay hitos.</p>'; return; }
+        hitos.forEach(h=>{
+            const id = h.id;
+            const card = document.createElement('div');
+            card.className = 'p-3 border rounded bg-white';
+            card.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <div>
+                        <div class="font-semibold">${escapeHtml(h.titulo || h.title || '')}</div>
+                        <div class="text-xs text-gray-600">${escapeHtml(h.descripcion || h.description || '')}</div>
+                        <div class="mt-2 text-xs"><span class="inline-block px-2 py-1 rounded-full ${obtenerClaseEstado(h.estado || h.state)}">${escapeHtml(h.estado || h.state || '')}</span></div>
+                    </div>
+                    <div class="flex flex-col items-end space-y-2">
+                        <div class="flex space-x-2">
+                            <button data-id="${id}" class="px-2 py-1 text-sm view-adv bg-blue-50 rounded">Avances</button>
+                            <button data-id="${id}" class="px-2 py-1 text-sm edit-h bg-yellow-50 rounded">Editar</button>
+                            <button data-id="${id}" class="px-2 py-1 text-sm del-h bg-red-50 rounded">Eliminar</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-3 hidden advances-container" id="adv-container-${id}"></div>
+            `;
+            milestonesList.appendChild(card);
+        });
+    }
+
+    milestoneAddToggle.addEventListener('click', ()=> milestoneForm.classList.toggle('hidden'));
+    milestoneCancelBtn.addEventListener('click', ()=> { milestoneForm.classList.add('hidden'); });
+
+    // Guardar nuevo hito
+    milestoneSaveBtn.addEventListener('click', async ()=>{
+        if (!currentProject) return mostrarMensaje('Abre un proyecto primero.', 'error');
+        const title = document.getElementById('milestone-title').value.trim();
+        const desc = document.getElementById('milestone-desc').value.trim();
+        const state = document.getElementById('milestone-state').value;
+        const start = document.getElementById('milestone-start').value || null;
+        const end = document.getElementById('milestone-end').value || null;
+        if (!title) return mostrarMensaje('Título es obligatorio.', 'error');
+        try {
+            const res = await apiFetch(apiV1(`/projects/${currentProject.id}/milestones`), {
+                method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+                    titulo: title, descripcion: desc, estado: state, fecha_inicio: start, fecha_fin: end
+                })
+            });
+            mostrarMensaje('Hito creado.', 'success');
+            // refrescar lista de hitos
+            const hitos = await apiFetch(apiV1(`/projects/${currentProject.id}/milestones`));
+            renderMilestones(hitos);
+            milestoneForm.classList.add('hidden');
+            // actualizar proyecto local si tiene hitos
+            currentProject.hitos = hitos;
+        } catch(err) {
+            console.error('create hito:', err);
+            mostrarMensaje('No se pudo crear hito.', 'error');
+        }
+    });
+
+    // Delegación: editar/eliminar/ver avances hito
+    milestonesList.addEventListener('click', async (e)=>{
+        const viewBtn = e.target.closest('.view-adv');
+        const editBtn = e.target.closest('.edit-h');
+        const delBtn = e.target.closest('.del-h');
+        if (viewBtn) {
+            const id = viewBtn.dataset.id;
+            const container = document.getElementById(`adv-container-${id}`);
+            if (container.classList.contains('hidden')) {
+                // cargar avances y mostrar
+                container.innerHTML = '<p class="text-gray-500">Cargando avances...</p>';
+                container.classList.remove('hidden');
+                try {
+                    const avances = await apiFetch(apiV1(`/milestones/${id}/progress`));
+                    renderAdvances(id, avances || []);
+                } catch(err) {
+                    console.error('load advances:', err);
+                    container.innerHTML = '<p class="text-red-500">No se pudieron cargar avances.</p>';
+                }
+            } else {
+                container.classList.add('hidden');
+            }
+        } else if (editBtn) {
+            const id = editBtn.dataset.id;
+            // cargar hito en form para editar
+            try {
+                const h = await apiFetch(apiV1(`/milestones/${id}`));
+                document.getElementById('milestone-id').value = h.id;
+                document.getElementById('milestone-title').value = h.titulo || h.title || '';
+                document.getElementById('milestone-desc').value = h.descripcion || h.description || '';
+                document.getElementById('milestone-state').value = h.estado || h.state || 'Pendiente';
+                document.getElementById('milestone-start').value = h.fecha_inicio ? h.fecha_inicio.split(' ')[0] : '';
+                document.getElementById('milestone-end').value = h.fecha_fin ? h.fecha_fin.split(' ')[0] : '';
+                milestoneForm.classList.remove('hidden');
+            } catch(err) { console.error('edit hito:', err); mostrarMensaje('No se pudo cargar hito.', 'error'); }
+        } else if (delBtn) {
+            const id = delBtn.dataset.id;
+            if (!confirm('Eliminar hito?')) return;
+            try {
+                await apiFetch(apiV1(`/milestones/${id}`), { method:'DELETE' });
+                mostrarMensaje('Hito eliminado.', 'success');
+                const hitos = await apiFetch(apiV1(`/projects/${currentProject.id}/milestones`));
+                renderMilestones(hitos);
+            } catch(err) {
+                console.error('del hito:', err);
+                mostrarMensaje('No se pudo eliminar hito.', 'error');
+            }
+        }
+    });
+
+    // Unificar handler para crear/actualizar Hitos
+    milestoneSaveBtn.addEventListener('click', async () => {
+        const midEl = document.getElementById('milestone-id');
+        const mid = midEl ? midEl.value.trim() : '';
+        if (!currentProject) return mostrarMensaje('Abre un proyecto primero.', 'error');
+
+        const title = document.getElementById('milestone-title').value.trim();
+        if (!title) return mostrarMensaje('Título es obligatorio.', 'error');
+
+        const payload = {
+            titulo: title,
+            descripcion: document.getElementById('milestone-desc').value.trim(),
+            estado: document.getElementById('milestone-state').value,
+            fecha_inicio: document.getElementById('milestone-start').value || null,
+            fecha_fin: document.getElementById('milestone-end').value || null
+        };
+
+        try {
+            const url = mid
+                ? `${location.origin}/api/v1/milestones/${mid}`
+                : `${location.origin}/api/v1/projects/${currentProject.id}/milestones`;
+            const method = mid ? 'PUT' : 'POST';
+
+            // enviar y recibir posible body de error
+            await apiFetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            mostrarMensaje(mid ? 'Hito actualizado.' : 'Hito creado.', 'success');
+
+            // refrescar lista de hitos y estado local
+            const hitos = await apiFetch(apiV1(`/projects/${currentProject.id}/milestones`));
+            renderMilestones(hitos || []);
+            currentProject.hitos = hitos || [];
+            milestoneForm.classList.add('hidden');
+            if (midEl) midEl.value = '';
+        } catch (err) {
+            console.error('save milestone:', err);
+            let msg = `No se pudo guardar hito: ${err.message}`;
+            if (err.body && typeof err.body === 'object') {
+                if (err.body.errors) {
+                    // mostrar errores por campo si vienen estructurados
+                    mostrarErroresForm(err.body.errors);
+                    msg = err.body.message || 'Corrige errores del formulario.';
+                } else if (err.body.error || err.body.message) {
+                    msg = err.body.error || err.body.message;
+                } else {
+                    msg = JSON.stringify(err.body);
+                }
+            }
+            mostrarMensaje(msg, 'error');
+        }
+    });
+
+    // --- Avances: render y creación ---
+    function renderAdvances(hitoId, avances) {
+        const container = document.getElementById(`adv-container-${hitoId}`);
+        container.innerHTML = '';
+        // formulario para añadir avance
+        const form = document.createElement('div');
+        form.className = 'mb-2 p-2 border rounded bg-gray-50';
+        form.innerHTML = `
+            <textarea id="adv-text-${hitoId}" class="w-full p-2 border rounded" rows="2" placeholder="Describe el avance..."></textarea>
+            <div class="flex justify-end mt-2 space-x-2">
+                <button data-id="${hitoId}" class="px-2 py-1 add-adv bg-green-600 text-white rounded text-sm">Agregar Avance</button>
+            </div>
+        `;
+        container.appendChild(form);
+        const list = document.createElement('div');
+        list.className = 'space-y-2 mt-2';
+        if (!avances.length) list.innerHTML = '<div class="text-gray-500">No hay avances.</div>';
+        else {
+            avances.forEach(a=>{
+                const item = document.createElement('div');
+                item.className = 'p-2 border rounded bg-white';
+                item.innerHTML = `<div class="text-sm text-gray-700">${escapeHtml(a.contenido || a.content || '')}</div>
+                                  <div class="text-xs text-gray-500 mt-1">Por: ${escapeHtml((a.autor_id || a.autor || '').toString())} - ${escapeHtml(a.fecha_creacion || a.created_at || '')}</div>
+                                  <div class="mt-2"><button data-id="${a.id}" class="px-2 py-1 del-adv text-sm bg-red-50 rounded">Eliminar</button></div>`;
+                list.appendChild(item);
+            });
+        }
+        container.appendChild(list);
+    }
+
+    // delegación para añadir/eliminar avances
+    milestonesList.addEventListener('click', async (e)=>{
+        const addBtn = e.target.closest('.add-adv');
+        if (addBtn) {
+            const hitoId = addBtn.dataset.id;
+            const textEl = document.getElementById(`adv-text-${hitoId}`);
+            const content = textEl.value.trim();
+            if (!content) return mostrarMensaje('Contenido del avance es requerido.', 'error');
+            try {
+                await apiFetch(apiV1(`/milestones/${hitoId}/progress`), {
+                    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ contenido: content })
+                });
+                mostrarMensaje('Avance agregado.', 'success');
+                // recargar avances
+                const avances = await apiFetch(apiV1(`/milestones/${hitoId}/progress`));
+                renderAdvances(hitoId, avances || []);
+            } catch(err) {
+                console.error('add adv:', err);
+                mostrarMensaje('No se pudo agregar avance.', 'error');
+            }
+        }
+        const delAdv = e.target.closest('.del-adv');
+        if (delAdv) {
+            const advId = delAdv.dataset.id;
+            if (!confirm('Eliminar avance?')) return;
+            try {
+                await apiFetch(apiV1(`/progress/${advId}`), { method:'DELETE' });
+                mostrarMensaje('Avance eliminado.', 'success');
+                // recargar hitos to refresh advances shown (simple approach)
+                const hitos = await apiFetch(apiV1(`/projects/${currentProject.id}/milestones`));
+                renderMilestones(hitos);
+            } catch(err) {
+                console.error('del adv:', err);
+                mostrarMensaje('No se pudo eliminar avance.', 'error');
+            }
+        }
+    });
+
+    // --- Delegación de acciones en lista principal ---
+    listaProyectos.addEventListener('click', (e)=>{
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const id = btn.dataset.id;
+        if (action === 'details') openProjectDetails(id);
+        if (action === 'edit') cargarParaEditar(id);
+        if (action === 'delete') eliminarProyecto(id, btn.dataset.name || `ID ${id}`);
+    });
+
+    // Misc UI handlers
+    showFormBtn.addEventListener('click', ()=>{ resetearFormulario(); formContainer.classList.remove('hidden'); formContainer.setAttribute('aria-hidden','false'); showFormBtn.classList.add('hidden'); });
+    cancelBtn.addEventListener('click', resetearFormulario);
+    searchInput.addEventListener('input', ()=>{ clearTimeout(debounceTimer); debounceTimer = setTimeout(()=>{ applyFilters(); }, 250); });
+    sortSelect.addEventListener('change', applyFilters);
+
+    // Filtrado/ordenamiento sobre proyectosCache
+    function applyFilters() {
+        const q = searchInput.value.trim().toLowerCase();
+        let list = proyectosCache.slice();
+        if (q) list = list.filter(p => (p.nombre||'').toLowerCase().includes(q) || (p.descripcion||'').toLowerCase().includes(q) || (p.estado||'').toLowerCase().includes(q));
+        const sort = sortSelect.value;
+        if (sort === 'name-asc') list.sort((a,b)=> (a.nombre||'').localeCompare(b.nombre||''));
+        if (sort === 'name-desc') list.sort((a,b)=> (b.nombre||'').localeCompare(a.nombre||''));
+        if (sort === 'state') list.sort((a,b)=> (a.estado||'').localeCompare(b.estado||''));
+        renderProyectos(list);
+    }
+
+    // Mostrar errores por campo (reutilizado)
+    function mostrarErroresForm(errores={}) {
+        ['nombre','descripcion','estado'].forEach(id=>{
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('border-red-500');
+            const next = el.nextElementSibling;
+            if (next && next.classList && next.classList.contains('field-error')) next.remove();
+        });
+        Object.keys(errores).forEach(field=>{
+            const map = { name:'nombre', description:'descripcion', status:'estado' };
+            const id = map[field] || field;
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('border-red-500');
+            const msg = document.createElement('div');
+            msg.className = 'text-sm text-red-600 mt-1 field-error';
+            msg.textContent = Array.isArray(errores[field]) ? errores[field].join('; ') : String(errores[field]);
+            el.insertAdjacentElement('afterend', msg);
+        });
+    }
+
+    function resetearFormulario() {
+        projectForm.reset(); mostrarErroresForm({}); document.getElementById('project-id').value=''; formTitle.textContent='Crear Nuevo Proyecto'; submitBtn.textContent='Guardar'; formContainer.classList.add('hidden'); formContainer.setAttribute('aria-hidden','true'); showFormBtn.classList.remove('hidden');
+    }
+
+    // Inicializar
+    document.addEventListener('DOMContentLoaded', obtenerProyectos);
+    </script>
+</body>
+</html>
